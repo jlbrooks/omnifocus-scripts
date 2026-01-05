@@ -1,0 +1,125 @@
+/*{
+    "type": "action",
+    "targets": ["omnifocus"],
+    "author": "Jacob Brooks",
+    "identifier": "com.jbrooks.updatereviews",
+    "version": "1.1",
+    "description": "Updates review dates for work and personal projects",
+    "label": "Update Reviews",
+    "mediumLabel": "Update Reviews",
+    "longLabel": "Update Reviews",
+    "paletteLabel": "Update Reviews"
+}*/
+(() => {
+    const action = new PlugIn.Action(function(selection, sender) {
+
+        // Helper function to get next occurrence of a day of week (0 = Sunday, 1 = Monday, etc.)
+        function getNextDayOfWeek(dayOfWeek) {
+            const today = new Date();
+            const currentDay = today.getDay();
+            const daysUntilTarget = (dayOfWeek + 7 - currentDay) % 7;
+            const targetDate = new Date(today);
+            targetDate.setDate(today.getDate() + (daysUntilTarget === 0 ? 7 : daysUntilTarget));
+            targetDate.setHours(6, 0, 0, 0); // Set to 6 AM
+            return targetDate;
+        }
+
+        // Format date for display (YYYY-MM-DD)
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Parse date from string (YYYY-MM-DD)
+        function parseDate(dateString) {
+            const [year, month, day] = dateString.split('-').map(Number);
+            const date = new Date(year, month - 1, day);
+            date.setHours(6, 0, 0, 0); // Set to 6 AM
+            return date;
+        }
+
+        // Calculate default dates
+        const nextSunday = getNextDayOfWeek(0); // Sunday
+        const nextMonday = getNextDayOfWeek(1); // Monday
+
+        // Create form
+        const form = new Form();
+
+        form.addField(new Form.Field.String(
+            "nextWeekly",
+            "Next Weekly (Sunday - Personal)",
+            formatDate(nextSunday)
+        ));
+
+        form.addField(new Form.Field.String(
+            "nextWorkWeekly",
+            "Next Work Weekly (Monday)",
+            formatDate(nextMonday)
+        ));
+
+        // Show form and process results
+        form.show("Update Review Dates", "Update").then(formObject => {
+            // Parse the dates from form
+            const personalWeekly = parseDate(formObject.values.nextWeekly);
+            const workWeekly = parseDate(formObject.values.nextWorkWeekly);
+
+            // Function to check if project is in a work folder
+            function isWorkProject(project) {
+                let folder = project.parentFolder;
+                while (folder) {
+                    console.log("Checking folder:", folder.name);
+                    if (folder.name.toLowerCase().includes("work")) {
+                        console.log("Found work folder:", folder.name);
+                        return true;
+                    }
+                    folder = folder.parentFolder;
+                }
+                return false;
+            }
+
+            // Update all projects
+            const allProjects = flattenedProjects;
+            let updatedCount = 0;
+            let workCount = 0;
+            let personalCount = 0;
+
+            allProjects.forEach(project => {
+                if (project.status === Project.Status.Active ||
+                    project.status === Project.Status.OnHold) {
+
+                    const isWork = isWorkProject(project);
+
+                    // Set next review date based on project type
+                    if (isWork) {
+                        project.nextReviewDate = workWeekly;
+                        workCount++;
+                    } else {
+                        project.nextReviewDate = personalWeekly;
+                        personalCount++;
+                    }
+
+                    updatedCount++;
+                }
+            });
+
+            // Show completion alert
+            new Alert(
+                "Reviews Updated",
+                `Updated ${updatedCount} projects.\n\n` +
+                `Work projects (${workCount}): ${formatDate(workWeekly)}\n` +
+                `Personal projects (${personalCount}): ${formatDate(personalWeekly)}\n\n`
+            ).show();
+
+        }).catch(error => {
+            console.error("Error updating reviews:", error);
+        });
+    });
+
+    action.validate = function(selection, sender) {
+        return true;
+    };
+
+    return action;
+})();
